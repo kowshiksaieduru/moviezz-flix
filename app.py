@@ -5,7 +5,7 @@ import random
 import hashlib
 import sqlite3
 from pathlib import Path
-from urllib.parse import quote_plus, unquote_plus
+from urllib.parse import quote_plus
 
 import pandas as pd
 import requests
@@ -39,7 +39,6 @@ AVAILABLE_GENRES = [
     "Comedy", "Crime", "Sci-Fi", "Adventure", "Fantasy", "Romance"
 ]
 
-AVAILABLE_CATEGORIES = ["Movie", "Web Series", "Serial", "Jabardasth"]
 AVAILABLE_LANGUAGES = ["Telugu", "Hindi", "Tamil", "English"]
 
 MOOD_FILTERS = {
@@ -53,8 +52,7 @@ MOOD_FILTERS = {
 st.set_page_config(
     page_title="MOVIEZZ FLIX",
     page_icon="🎬",
-    layout="wide",
-    initial_sidebar_state="collapsed"
+    layout="wide"
 )
 
 # ---------------- FAST DATABASE ----------------
@@ -158,6 +156,7 @@ def reset_password_direct(username: str, new_password: str) -> bool:
     return cur.rowcount > 0
 
 def delete_user_account(username: str):
+    """Permanently deletes user and all their records so Admin Dashboard updates immediately."""
     if username.lower() == "admin":
         return
     with get_db_connection() as conn:
@@ -167,6 +166,7 @@ def delete_user_account(username: str):
         conn.execute("DELETE FROM watchlist WHERE username = ? COLLATE NOCASE", (username,))
         conn.execute("DELETE FROM reviews WHERE username = ? COLLATE NOCASE", (username,))
 
+# Preferences Helpers
 def save_user_preferences(username: str, genres: list[str], languages: list[str]):
     with get_db_connection() as conn:
         conn.execute("""
@@ -188,6 +188,7 @@ def get_user_preferences(username: str):
         return genres, langs
     return None, None
 
+# Continue Watching Helpers
 def upsert_continue_watching(username: str, movie_title: str, language: str, progress_mins: int = 0):
     with get_db_connection() as conn:
         conn.execute("""
@@ -233,6 +234,7 @@ def remove_continue_watching(username: str, movie_title: str):
             (username, movie_title)
         )
 
+# Watchlist Helpers
 def add_to_watchlist(username: str, movie_title: str):
     with get_db_connection() as conn:
         conn.execute(
@@ -255,6 +257,7 @@ def remove_from_watchlist(username: str, movie_title: str):
             (username, movie_title)
         )
 
+# Reviews & Top Rated Helpers
 def save_review(username: str, movie_title: str, rating: int, comment: str):
     with get_db_connection() as conn:
         conn.execute("""
@@ -283,7 +286,7 @@ def get_average_rating(movie_title: str):
         return round(res[0], 1), res[1]
     return None, 0
 
-def get_top_rated_movies(limit: int = 8):
+def get_top_rated_movies(limit: int = 4):
     with get_db_connection() as conn:
         return conn.execute("""
             SELECT movie_title, ROUND(AVG(rating), 1) as avg_r, COUNT(*) as cnt
@@ -298,6 +301,7 @@ def get_user_review_count(username: str) -> int:
         res = conn.execute("SELECT COUNT(*) FROM reviews WHERE username = ?", (username,)).fetchone()
     return res[0] if res else 0
 
+# Watch Party Helpers
 def create_or_update_party(room_code: str, host_user: str, movie_title: str, language: str, mins: int = 0):
     with get_db_connection() as conn:
         conn.execute("""
@@ -328,6 +332,7 @@ def get_party_messages(room_code: str):
             (room_code.upper(),)
         ).fetchall()
 
+# Admin Analytics Helpers
 def get_admin_analytics():
     with get_db_connection() as conn:
         total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -374,7 +379,6 @@ for key, default in [
     ("temp_genres", []),
     ("editing_prefs", False),
     ("auth_page", "login"),
-    ("active_tab", "All"),
     ("active_mood", "All Moods"),
     ("party_room", None),
     ("show_admin_panel", False),
@@ -383,283 +387,105 @@ for key, default in [
     if key not in st.session_state:
         st.session_state[key] = default
 
-# ---------------- JIOHOTSTAR DEEP NAVY & ROYAL BLUE OTT THEME ----------------
+# ---------------- CLASSIC CINEMATIC CSS ----------------
 
 st.markdown("""
 <style>
 .stApp {
-    background: radial-gradient(circle at 50% 0%, #141c33 0%, #0b0e17 55%, #07090f 100%);
-    color: #ffffff;
-}
-header[data-testid="stHeader"] {
-    background: rgba(11, 14, 23, 0.75);
-    backdrop-filter: blur(10px);
-}
-.block-container {
-    padding-top: 1rem !important;
-    padding-bottom: 3rem !important;
-    max-width: 1440px;
-}
-h1, h2, h3, h4, p, label, span {
-    color: #ffffff !important;
-}
-
-/* JioHotstar Top Bar */
-.hotstar-nav {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 12px 20px;
-    background: linear-gradient(90deg, rgba(16, 22, 40, 0.95), rgba(20, 30, 58, 0.85));
-    border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    margin-bottom: 14px;
-}
-.hotstar-brand {
-    font-size: 26px;
-    font-weight: 900;
-    letter-spacing: 2px;
-    background: linear-gradient(90deg, #ffffff 0%, #3b82f6 60%, #e50914 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-}
-.hotstar-badge {
-    background: rgba(59, 130, 246, 0.18);
-    border: 1px solid rgba(59, 130, 246, 0.45);
-    color: #93c5fd !important;
-    padding: 4px 12px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 700;
-}
-
-/* JioHotstar Spotlight Banner */
-.spotlight-card {
-    position: relative;
-    border-radius: 18px;
-    overflow: hidden;
-    background: linear-gradient(90deg, #0b0e17 0%, rgba(11, 14, 23, 0.88) 48%, rgba(11, 14, 23, 0.25) 100%),
-                url("https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=1600&q=80");
+    background:
+        radial-gradient(circle at 50% 20%, rgba(229, 9, 20, 0.22), rgba(10, 10, 15, 0.92) 55%, #050508 100%),
+        linear-gradient(to bottom, rgba(5, 5, 10, 0.72), rgba(5, 5, 10, 0.95)),
+        url("https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=1920&q=80");
     background-size: cover;
     background-position: center;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    padding: 36px 32px;
-    margin-bottom: 16px;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+    background-attachment: fixed;
+    color: white;
 }
-.spotlight-tag {
-    display: inline-block;
-    background: linear-gradient(90deg, #2563eb, #1d4ed8);
-    color: #fff !important;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1.5px;
-    padding: 4px 12px;
-    border-radius: 6px;
-    margin-bottom: 10px;
+header[data-testid="stHeader"] {
+    background: transparent;
 }
-.spotlight-title {
-    font-size: 36px;
-    font-weight: 900;
-    margin: 0 0 8px 0;
-    line-height: 1.15;
+.block-container {
+    padding-top: 1.2rem;
+    max-width: 1400px;
 }
-.spotlight-meta {
-    color: #cbd5e1 !important;
-    font-size: 14px;
-    margin-bottom: 6px;
+h1, h2, h3, h4, p, label, span {
+    color: white !important;
 }
-
-/* TRUE JIOHOTSTAR HORIZONTAL TOUCH-SWIPE POSTER RAIL */
-.rail-header {
+.navbar {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin: 20px 0 10px 2px;
-}
-.rail-title {
-    font-size: 20px;
-    font-weight: 800;
-    color: #f8fafc !important;
-    letter-spacing: 0.3px;
-}
-.rail-hint {
-    font-size: 12px;
-    color: #94a3b8 !important;
-}
-.poster-rail {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    gap: 14px;
-    padding: 6px 4px 16px 4px;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-}
-.poster-rail::-webkit-scrollbar {
-    height: 6px;
-}
-.poster-rail::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(12, 12, 18, 0.85);
+    backdrop-filter: blur(10px);
+    padding: 15px 25px;
     border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
 }
-.poster-rail::-webkit-scrollbar-thumb {
-    background: rgba(59, 130, 246, 0.7);
-    border-radius: 10px;
-}
-.poster-tile {
-    flex: 0 0 155px;
-    width: 155px;
-    scroll-snap-align: start;
-    text-decoration: none !important;
-    position: relative;
-    border-radius: 12px;
-    overflow: hidden;
-    background: #13192b;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
-    display: block;
-}
-@media (min-width: 768px) {
-    .poster-tile {
-        flex: 0 0 190px;
-        width: 190px;
-    }
-}
-.poster-tile:hover {
-    transform: scale(1.05);
-    border-color: #3b82f6;
-    box-shadow: 0 10px 26px rgba(37, 99, 235, 0.45);
-    z-index: 5;
-}
-.poster-img-wrap {
-    position: relative;
-    width: 100%;
-    height: 225px;
-    overflow: hidden;
-}
-@media (min-width: 768px) {
-    .poster-img-wrap {
-        height: 270px;
-    }
-}
-.poster-img-wrap img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-}
-.poster-gradient {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to top, rgba(11, 14, 23, 0.98) 0%, rgba(11, 14, 23, 0.35) 45%, transparent 100%);
-}
-.lang-pill {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    background: rgba(15, 23, 42, 0.85);
-    backdrop-filter: blur(6px);
-    color: #93c5fd !important;
-    font-size: 10px;
-    font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 6px;
-    border: 1px solid rgba(59, 130, 246, 0.4);
-}
-.rank-pill {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    background: linear-gradient(135deg, #e50914, #991b1b);
-    color: #ffffff !important;
-    font-size: 10px;
+.logo {
+    color: #e50914;
+    font-size: 32px;
     font-weight: 900;
-    padding: 3px 7px;
-    border-radius: 6px;
+    letter-spacing: 3px;
+    text-shadow: 0 0 18px rgba(229, 9, 20, 0.55);
 }
-.play-badge {
-    position: absolute;
-    bottom: 10px;
-    right: 10px;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+.hero {
+    padding: 44px 38px;
+    margin-top: 15px;
+    border-radius: 14px;
+    background:
+        linear-gradient(90deg, rgba(8,8,12,0.95), rgba(8,8,12,0.65), rgba(229,9,20,0.18)),
+        url("https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=1600&q=80");
+    background-size: cover;
+    background-position: center;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.hero h1 {
+    font-size: 40px;
+    font-weight: 900;
+}
+.rank-badge {
+    display: inline-block;
+    background: linear-gradient(135deg, #e50914, #8b0000);
     color: white !important;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.6);
-}
-.poster-info {
-    padding: 10px 10px 12px 10px;
-}
-.poster-name {
-    font-size: 14px;
-    font-weight: 800;
-    color: #ffffff !important;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-bottom: 3px;
-}
-.poster-sub {
     font-size: 11px;
-    color: #94a3b8 !important;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-weight: 900;
+    padding: 2px 8px;
+    border-radius: 6px;
+    margin-bottom: 6px;
+    letter-spacing: 0.5px;
 }
-.progress-bar-bg {
-    width: 100%;
-    height: 4px;
-    background: rgba(255, 255, 255, 0.15);
-    margin-top: 6px;
-    border-radius: 4px;
-    overflow: hidden;
-}
-.progress-bar-fill {
-    height: 100%;
-    background: #3b82f6;
-}
-
-/* Buttons */
 .stButton > button {
-    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    background: linear-gradient(135deg, #e50914, #b20710);
     color: white;
     border: none;
-    border-radius: 10px;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+    border-radius: 8px;
+    font-weight: bold;
+    letter-spacing: 0.4px;
+    box-shadow: 0 4px 14px rgba(229, 9, 20, 0.35);
     transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 .stButton > button:hover {
-    background: linear-gradient(135deg, #3b82f6, #2563eb);
-    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.55);
+    background: linear-gradient(135deg, #ff1e27, #c90812);
+    box-shadow: 0 6px 20px rgba(229, 9, 20, 0.55);
     transform: translateY(-1px);
 }
+div[data-testid="stImage"] img {
+    border-radius: 9px;
+}
 div[data-testid="stVerticalBlockBorderWrapper"] {
-    border-color: rgba(255, 255, 255, 0.1) !important;
-    background: rgba(17, 23, 40, 0.85) !important;
-    backdrop-filter: blur(12px);
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    background: rgba(15, 15, 22, 0.82) !important;
+    backdrop-filter: blur(14px);
     border-radius: 14px;
+    box-shadow: 0 12px 35px rgba(0, 0, 0, 0.65);
+}
+hr {
+    border-color: rgba(255, 255, 255, 0.12);
 }
 </style>
 """, unsafe_allow_html=True)
 
 # ---------------- DATA & API HELPERS ----------------
-
-FALLBACK_BANNERS = {
-    "Serial": "https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?auto=format&fit=crop&w=600&q=80",
-    "Jabardasth": "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=600&q=80",
-    "Web Series": "https://images.unsplash.com/photo-1593784991095-a205069470b6?auto=format&fit=crop&w=600&q=80",
-    "Movie": "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=600&q=80"
-}
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def get_movie_details(title: str):
@@ -676,35 +502,27 @@ def get_movie_details(title: str):
     except requests.RequestException:
         return None
 
-def get_youtube_thumbnail(movie_row: pd.Series) -> str | None:
-    """Extracts YouTube video ID from any language URL for instant HD thumbnail fallback."""
+def get_youtube_thumbnail(movie_row: pd.Series) -> str:
+    """Extracts YouTube video ID from any language URL to use as instant HD poster fallback."""
     for col in LANG_COLUMNS.values():
         url = str(movie_row.get(col, "")).strip()
         match = re.search(r"(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})", url)
         if match:
             return f"https://img.youtube.com/vi/{match.group(1)}/hqdefault.jpg"
-    return None
+    return "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=600&q=80"
 
 def get_smart_poster(title: str, movie_row: pd.Series = None) -> str:
     details = get_movie_details(title)
     if details and details.get("Poster") and details.get("Poster") != "N/A":
         return details["Poster"]
     if movie_row is not None:
-        yt_thumb = get_youtube_thumbnail(movie_row)
-        if yt_thumb:
-            return yt_thumb
-        cat = str(movie_row.get("category", "Movie")).strip()
-        return FALLBACK_BANNERS.get(cat, FALLBACK_BANNERS["Movie"])
-    return FALLBACK_BANNERS["Movie"]
+        return get_youtube_thumbnail(movie_row)
+    return "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=600&q=80"
 
 @st.cache_data
 def load_movies():
     df = pd.read_csv(CSV_PATH, on_bad_lines="skip")
     df["title"] = df["title"].astype(str).str.strip()
-    if "category" not in df.columns:
-        df["category"] = "Movie"
-    else:
-        df["category"] = df["category"].fillna("Movie").astype(str).str.strip()
     df["genre"] = df["genre"].fillna("").astype(str)
     for col in LANG_COLUMNS.values():
         if col not in df.columns:
@@ -713,18 +531,13 @@ def load_movies():
             df[col] = df[col].fillna("").astype(str).str.strip()
     return df
 
-def append_movie_to_csv(title: str, category: str, genre: str, te_url: str, hi_url: str, ta_url: str, en_url: str):
+def append_movie_to_csv(title: str, genre: str, te_url: str, hi_url: str, ta_url: str, en_url: str):
     file_exists = CSV_PATH.exists()
-    existing_cols = list(pd.read_csv(CSV_PATH, nrows=0).columns) if file_exists else []
     with open(CSV_PATH, mode="a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if not file_exists:
-            writer.writerow(["title", "category", "genre", "telugu_url", "hindi_url", "tamil_url", "english_url"])
-            writer.writerow([title.strip(), category.strip(), genre.strip(), te_url.strip(), hi_url.strip(), ta_url.strip(), en_url.strip()])
-        elif "category" in existing_cols:
-            writer.writerow([title.strip(), category.strip(), genre.strip(), te_url.strip(), hi_url.strip(), ta_url.strip(), en_url.strip()])
-        else:
-            writer.writerow([title.strip(), genre.strip(), te_url.strip(), hi_url.strip(), ta_url.strip(), en_url.strip()])
+            writer.writerow(["title", "genre", "telugu_url", "hindi_url", "tamil_url", "english_url"])
+        writer.writerow([title.strip(), genre.strip(), te_url.strip(), hi_url.strip(), ta_url.strip(), en_url.strip()])
     load_movies.clear()
 
 def delete_movie_from_csv(title: str):
@@ -733,17 +546,19 @@ def delete_movie_from_csv(title: str):
     df.to_csv(CSV_PATH, index=False)
     load_movies.clear()
 
-# ---------------- LOGIN / SIGNUP / FORGOT PASSWORD ----------------
+# ---------------- LOGIN / SIGNUP / SEPARATE FORGOT PASSWORD PAGE ----------------
 
 if st.session_state.logged_in_user is None:
     st.markdown("""
         <div style="text-align:center; margin-top:25px; margin-bottom:15px;">
-            <span class="hotstar-badge">JIOHOTSTAR STYLE STREAMING</span>
-            <h1 style="font-size:48px; font-weight:900; letter-spacing:3px; margin:12px 0 4px 0;">
+            <span style="background:rgba(229,9,20,0.18); border:1px solid rgba(229,9,20,0.5); color:#ff4d56; padding:5px 14px; border-radius:20px; font-size:12px; letter-spacing:2px; font-weight:700;">
+                PREMIUM STREAMING EXPERIENCE
+            </span>
+            <h1 style="color:#e50914 !important; font-size:54px; font-weight:900; letter-spacing:4px; margin:10px 0 4px 0; text-shadow: 0 4px 25px rgba(229,9,20,0.5);">
                 MOVIEZZ FLIX
             </h1>
-            <p style="color:#94a3b8 !important; font-size:16px;">
-                Blockbuster Movies • Web Series • Daily Serials • Jabardasth
+            <p style="color:#d0d0d8 !important; font-size:17px; letter-spacing:0.5px;">
+                Blockbusters • Multi-Audio • Watch Party • Curated For You
             </p>
         </div>
     """, unsafe_allow_html=True)
@@ -801,6 +616,8 @@ if st.session_state.logged_in_user is None:
 
             elif st.session_state.auth_page == "forgot":
                 st.markdown("### 🔄 Reset Your Password")
+                st.caption("Enter your username and set a new password to recover your account.")
+
                 with st.form("reset_form"):
                     reset_user = st.text_input("Username", placeholder="Enter your registered username")
                     new_pass = st.text_input("New Password (min 4 chars)", type="password")
@@ -813,7 +630,7 @@ if st.session_state.logged_in_user is None:
                         elif new_pass != confirm_new_pass:
                             st.error("Passwords do not match.")
                         elif reset_password_direct(reset_user.strip(), new_pass):
-                            st.success("✅ Password updated successfully!")
+                            st.success("✅ Password updated successfully! Click 'Back to Sign In' below.")
                         else:
                             st.error("Username not found.")
 
@@ -834,7 +651,12 @@ if current_user.lower() == "admin" and (saved_genres is None or saved_langs is N
 # ---------------- 2-STEP PREFERENCE ONBOARDING WIZARD ----------------
 
 if saved_genres is None or saved_langs is None or st.session_state.editing_prefs:
-    st.markdown("<h1 style='text-align:center;'>MOVIEZZ FLIX</h1>", unsafe_allow_html=True)
+    st.markdown("""
+        <h1 style="text-align:center; color:#e50914 !important; margin-top:10px;">
+            MOVIEZZ FLIX
+        </h1>
+    """, unsafe_allow_html=True)
+
     _, center_box, _ = st.columns([1, 2, 1])
 
     with center_box:
@@ -842,14 +664,30 @@ if saved_genres is None or saved_langs is None or st.session_state.editing_prefs
             if st.session_state.onboarding_step == 1:
                 st.progress(50, text="Step 1 of 2: Choose Your Favourite Genres")
                 st.markdown(f"### 👋 Welcome, {current_user}! What do you love watching?")
-                default_g = saved_genres if saved_genres else ["Action", "Comedy", "Drama"]
+
+                genre_icons = {
+                    "Action": "💥 Action",
+                    "Thriller": "🔪 Thriller",
+                    "Horror": "👻 Horror",
+                    "Drama": "🎭 Drama",
+                    "Comedy": "😂 Comedy",
+                    "Crime": "🕵️ Crime",
+                    "Sci-Fi": "🚀 Sci-Fi",
+                    "Adventure": "🧭 Adventure",
+                    "Fantasy": "🧙 Fantasy",
+                    "Romance": "❤️ Romance"
+                }
+
+                default_g = saved_genres if saved_genres else ["Action", "Thriller"]
                 chosen_genres = []
+
                 g_cols = st.columns(2)
                 for i, g in enumerate(AVAILABLE_GENRES):
                     with g_cols[i % 2]:
-                        if st.checkbox(g, value=(g in default_g), key=f"onb_g_{g}"):
+                        if st.checkbox(genre_icons.get(g, g), value=(g in default_g), key=f"onb_g_{g}"):
                             chosen_genres.append(g)
 
+                st.write("")
                 if st.button("Next: Choose Languages ➡️", use_container_width=True):
                     if not chosen_genres:
                         st.warning("Select at least one genre!")
@@ -861,14 +699,24 @@ if saved_genres is None or saved_langs is None or st.session_state.editing_prefs
             elif st.session_state.onboarding_step == 2:
                 st.progress(100, text="Step 2 of 2: Choose Your Preferred Languages")
                 st.markdown("### 🌐 Which languages do you prefer?")
+
+                lang_icons = {
+                    "Telugu": "🎬 Telugu (తెలుగు)",
+                    "Hindi": "🎬 Hindi (हिन्दी)",
+                    "Tamil": "🎬 Tamil (தமிழ்)",
+                    "English": "🎬 English"
+                }
+
                 default_l = saved_langs if saved_langs else ["Telugu", "English"]
                 chosen_langs = []
+
                 l_cols = st.columns(2)
                 for i, l in enumerate(AVAILABLE_LANGUAGES):
                     with l_cols[i % 2]:
-                        if st.checkbox(l, value=(l in default_l), key=f"onb_l_{l}"):
+                        if st.checkbox(lang_icons.get(l, l), value=(l in default_l), key=f"onb_l_{l}"):
                             chosen_langs.append(l)
 
+                st.write("")
                 nav_col1, nav_col2 = st.columns(2)
                 with nav_col1:
                     if st.button("⬅️ Back", use_container_width=True):
@@ -897,23 +745,6 @@ except FileNotFoundError:
     st.error("`movies.csv` file not found!")
     st.stop()
 
-# ---------------- HANDLE POSTER TAP VIA URL QUERY PARAMS ----------------
-
-if "watch" in st.query_params:
-    tapped_title = unquote_plus(st.query_params["watch"])
-    tapped_lang = st.query_params.get("lang", saved_langs[0])
-    del st.query_params["watch"]
-    if "lang" in st.query_params:
-        del st.query_params["lang"]
-
-    if tapped_title in movies["title"].values:
-        st.session_state.selected_movie = tapped_title
-        st.session_state.selected_lang = tapped_lang
-        st.session_state.resume_seconds = get_movie_progress(current_user, tapped_title) * 60
-        st.session_state.is_playing = True
-        st.session_state.show_admin_panel = False
-        st.rerun()
-
 # ---------------- SIDEBAR ----------------
 
 user_watchlist = get_watchlist(current_user)
@@ -932,7 +763,7 @@ with st.sidebar:
     s_col3.metric("⭐ Rated", rev_count)
 
     if current_user.lower() == "admin":
-        btn_lbl = "🎬 Browse Content" if st.session_state.show_admin_panel else "📊 Admin Analytics"
+        btn_lbl = "🎬 Browse Movies" if st.session_state.show_admin_panel else "📊 Admin Analytics"
         if st.button(btn_lbl, use_container_width=True):
             st.session_state.show_admin_panel = not st.session_state.show_admin_panel
             st.rerun()
@@ -961,7 +792,7 @@ with st.sidebar:
             st.rerun()
 
         if st.session_state.confirm_delete_account:
-            st.warning("Are you sure? Account & history will be permanently deleted.")
+            st.warning("Are you sure? Your account & history will be permanently deleted.")
             del_c1, del_c2 = st.columns(2)
             with del_c1:
                 if st.button("✅ Yes, Delete", key="confirm_del_yes", use_container_width=True):
@@ -982,12 +813,12 @@ with st.sidebar:
                     st.rerun()
 
     st.divider()
-    with st.expander("👥 Watch Party", expanded=bool(st.session_state.party_room)):
+    with st.expander("👥 Watch Party (Sync with Friends)", expanded=bool(st.session_state.party_room)):
         if st.session_state.party_room:
             p_info = get_party(st.session_state.party_room)
-            st.success(f"🟢 Room: **{st.session_state.party_room}**")
+            st.success(f"🟢 Active Room: **{st.session_state.party_room}**")
             if p_info:
-                st.caption(f"🎬 {p_info[2]} ({p_info[3]}) @ {p_info[4]}m")
+                st.caption(f"🎬 Watching: {p_info[2]} ({p_info[3]}) @ {p_info[4]}m")
                 if st.button("🔄 Sync with Host", use_container_width=True):
                     st.session_state.selected_movie = p_info[2]
                     st.session_state.selected_lang = p_info[3]
@@ -999,7 +830,7 @@ with st.sidebar:
                 st.session_state.party_room = None
                 st.rerun()
         else:
-            if st.button("🎉 Create Watch Party", use_container_width=True):
+            if st.button("🎉 Create New Watch Party", use_container_width=True):
                 code = f"FLIX-{random.randint(100, 999)}"
                 host_movie = st.session_state.selected_movie or movies["title"].iloc[0]
                 create_or_update_party(code, current_user, host_movie, st.session_state.selected_lang, 0)
@@ -1009,7 +840,7 @@ with st.sidebar:
                 st.session_state.show_admin_panel = False
                 st.rerun()
 
-            join_code = st.text_input("Room Code", placeholder="e.g. FLIX-482")
+            join_code = st.text_input("Enter Room Code", placeholder="e.g. FLIX-482")
             if st.button("🔗 Join Room", use_container_width=True):
                 party = get_party(join_code.strip())
                 if party:
@@ -1021,10 +852,11 @@ with st.sidebar:
                     st.session_state.show_admin_panel = False
                     st.rerun()
                 else:
-                    st.error("Room not found!")
+                    st.error("Room code not found!")
 
     st.divider()
     st.markdown("### ❤️ My Watchlist")
+
     if user_watchlist:
         for item in user_watchlist:
             w_col1, w_col2 = st.columns([4, 1])
@@ -1044,24 +876,23 @@ with st.sidebar:
         st.caption("Watchlist is empty.")
 
     st.divider()
-    with st.expander("➕ Add Movie / Series / Serial"):
+    with st.expander("➕ Add New Movie"):
         with st.form("add_movie_form", clear_on_submit=True):
-            m_name = st.text_input("Title *")
-            m_cat = st.selectbox("Category *", options=AVAILABLE_CATEGORIES)
-            m_genre = st.text_input("Genres (e.g. Drama, Comedy) *")
+            m_name = st.text_input("Movie Title *")
+            m_genre = st.text_input("Genres (e.g. Horror, Thriller) *")
             m_te = st.text_input("Telugu Video / YouTube URL")
             m_hi = st.text_input("Hindi Video / YouTube URL")
             m_ta = st.text_input("Tamil Video / YouTube URL")
             m_en = st.text_input("English Video / YouTube URL")
-            if st.form_submit_button("Add & Open 🚀", use_container_width=True):
+            if st.form_submit_button("Add & Open Movie 🚀", use_container_width=True):
                 clean_title = m_name.strip()
                 clean_genre = m_genre.strip()
                 if not clean_title or not clean_genre:
                     st.warning("Title and Genre are required.")
                 elif clean_title.lower() in movies["title"].str.lower().values:
-                    st.error("Title already exists!")
+                    st.error("Movie already exists!")
                 else:
-                    append_movie_to_csv(clean_title, m_cat, clean_genre, m_te, m_hi, m_ta, m_en)
+                    append_movie_to_csv(clean_title, clean_genre, m_te, m_hi, m_ta, m_en)
                     st.session_state.selected_movie = clean_title
                     if m_te.strip():
                         st.session_state.selected_lang = "Telugu"
@@ -1074,6 +905,7 @@ with st.sidebar:
                     st.session_state.resume_seconds = 0
                     st.session_state.is_playing = True
                     st.session_state.show_admin_panel = False
+                    st.toast(f"Added & Playing '{clean_title}'!")
                     st.rerun()
 
 # ---------------- ADMIN ANALYTICS VIEW ----------------
@@ -1084,7 +916,7 @@ if st.session_state.show_admin_panel and current_user.lower() == "admin":
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("👥 Registered Users", t_users)
-    m2.metric("🎬 Total Catalog", len(movies))
+    m2.metric("🎬 Total Movies", len(movies))
     m3.metric("▶️ Active Streams", t_watches)
     m4.metric("⭐ Total Reviews", t_revs)
 
@@ -1093,7 +925,7 @@ if st.session_state.show_admin_panel and current_user.lower() == "admin":
     if users_list:
         df_users = pd.DataFrame(
             users_list,
-            columns=["User ID", "Username", "Favourite Genres", "Preferred Languages", "Watchlist Items", "Reviews Given"]
+            columns=["User ID", "Username", "Favourite Genres", "Preferred Languages", "Watchlist Movies", "Reviews Given"]
         )
         st.dataframe(df_users, use_container_width=True, hide_index=True)
         st.download_button(
@@ -1108,9 +940,9 @@ if st.session_state.show_admin_panel and current_user.lower() == "admin":
     st.divider()
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown("### 🔥 Most Watched Titles")
+        st.markdown("### 🔥 Most Watched Movies")
         if top_w:
-            df_w = pd.DataFrame(top_w, columns=["Title", "Views"]).set_index("Title")
+            df_w = pd.DataFrame(top_w, columns=["Movie", "Views"]).set_index("Movie")
             st.bar_chart(df_w)
         else:
             st.info("No watch history data yet.")
@@ -1124,8 +956,8 @@ if st.session_state.show_admin_panel and current_user.lower() == "admin":
             st.info("No language stream data yet.")
 
     st.divider()
-    with st.expander("🗑️ Manage / Delete Titles from Catalog"):
-        del_m = st.selectbox("Select Title to Remove", options=[""] + sorted(movies["title"].tolist()))
+    with st.expander("🗑️ Manage / Delete Movies from Catalog"):
+        del_m = st.selectbox("Select Movie to Remove", options=[""] + sorted(movies["title"].tolist()))
         if del_m and st.button(f"Delete '{del_m}'", key="admin_del_movie"):
             delete_movie_from_csv(del_m)
             st.success(f"Removed '{del_m}' from catalog!")
@@ -1143,127 +975,64 @@ def get_available_languages(movie_row: pd.Series) -> dict[str, str]:
             available[lang_name] = url
     return available
 
-def sort_by_user_prefs(df: pd.DataFrame, pref_genres: list[str], pref_langs: list[str]) -> pd.DataFrame:
-    if df.empty:
-        return df
-    def score_row(row):
+def get_personalized_movies(df: pd.DataFrame, pref_genres: list[str], pref_langs: list[str]):
+    def score_movie(row):
         m_genres = [g.strip().lower() for g in str(row["genre"]).split(",")]
         genre_hits = sum(1 for pg in pref_genres if pg.lower() in m_genres)
         avail_langs = get_available_languages(row)
         lang_hits = sum(1 for pl in pref_langs if pl in avail_langs)
-        return (genre_hits * 2) + lang_hits
 
-    temp = df.copy()
-    temp["pref_score"] = temp.apply(score_row, axis=1)
-    return temp.sort_values(by="pref_score", ascending=False)
+        if genre_hits > 0 and lang_hits > 0:
+            return (genre_hits * 2) + lang_hits
+        return 0
 
-def render_hotstar_rail(
-    title_text: str,
-    df_to_render: pd.DataFrame,
-    default_play_lang: str,
-    progress_map: dict = None,
-    show_rank: bool = False
-):
-    """Renders a true JioHotstar-style horizontal touch-swipe poster rail."""
-    if df_to_render.empty:
-        return
+    temp_df = df.copy()
+    temp_df["match_score"] = temp_df.apply(score_movie, axis=1)
+    recommended = temp_df[temp_df["match_score"] > 0].sort_values(by="match_score", ascending=False)
+    others = temp_df[temp_df["match_score"] == 0]
+    return recommended, others
 
-    cards_html = []
-    for idx, (_, row) in enumerate(df_to_render.iterrows()):
-        m_title = row["title"]
-        m_genre = row.get("genre", "")
-        poster_url = get_smart_poster(m_title, row)
-        m_langs = list(get_available_languages(row).keys())
+def get_similar_movies(selected_title: str, df: pd.DataFrame, limit: int = 6) -> pd.DataFrame:
+    row = df[df["title"] == selected_title]
+    if row.empty:
+        return pd.DataFrame()
 
-        matching_langs = [l for l in saved_langs if l in m_langs]
-        play_lang = matching_langs[0] if matching_langs else default_play_lang
+    genres = [g.strip().lower() for g in row["genre"].iloc[0].split(",") if g.strip()]
+    if not genres:
+        return pd.DataFrame()
 
-        href = f"?watch={quote_plus(m_title)}&lang={quote_plus(play_lang)}"
-        lang_badge = play_lang if not m_langs else (f"{len(m_langs)} Langs" if len(m_langs) > 1 else m_langs[0])
-        rank_badge = f'<span class="rank-pill">#{idx + 1}</span>' if (show_rank and idx < 10) else ""
+    def genre_score(movie_genres: str) -> int:
+        m_list = [g.strip().lower() for g in movie_genres.split(",")]
+        return len(set(genres) & set(m_list))
 
-        prog_bar = ""
-        if progress_map and m_title in progress_map:
-            mins = progress_map[m_title]
-            pct = min(int((mins / 150.0) * 100), 100) if mins > 0 else 12
-            prog_bar = f'<div class="progress-bar-bg"><div class="progress-bar-fill" style="width:{pct}%;"></div></div>'
+    candidates = df[df["title"] != selected_title].copy()
+    candidates["score"] = candidates["genre"].apply(genre_score)
+    return candidates[candidates["score"] > 0].sort_values(by="score", ascending=False).head(limit)
 
-        card = f"""
-        <a class="poster-tile" href="{href}" target="_self">
-            <div class="poster-img-wrap">
-                <img src="{poster_url}" alt="{m_title}" loading="lazy" />
-                <div class="poster-gradient"></div>
-                <span class="lang-pill">{lang_badge}</span>
-                {rank_badge}
-                <span class="play-badge">▶</span>
-            </div>
-            <div class="poster-info">
-                <div class="poster-name">{m_title}</div>
-                <div class="poster-sub">{m_genre}</div>
-                {prog_bar}
-            </div>
-        </a>
-        """
-        cards_html.append(card)
+recommended_df, remaining_df = get_personalized_movies(movies, saved_genres, saved_langs)
 
-    rail_block = f"""
-    <div class="rail-header">
-        <div class="rail-title">{title_text}</div>
-        <div class="rail-hint">Swipe ➡️</div>
-    </div>
-    <div class="poster-rail">
-        {''.join(cards_html)}
-    </div>
-    """
-    st.markdown(rail_block, unsafe_allow_html=True)
-
-# ---------------- JIOHOTSTAR TOP NAV & SPOTLIGHT BANNER ----------------
+# ---------------- MAIN UI: NAVBAR, HERO & MOOD BAR ----------------
 
 st.markdown(f"""
-<div class="hotstar-nav">
-    <div class="hotstar-brand">MOVIEZZ FLIX</div>
-    <div class="hotstar-badge">👤 {current_user.upper()} • {', '.join(saved_langs).upper()}</div>
+<div class="navbar">
+    <div class="logo">MOVIEZZ FLIX</div>
+    <div>FOR {current_user.upper()} &nbsp;&nbsp; • &nbsp;&nbsp; {', '.join(saved_langs).upper()}</div>
+</div>
+
+<div class="hero">
+    <h1>Picked For You, {current_user}.</h1>
+    <p style="font-size:18px; color:#ddd !important;">
+        Showing your favourite <b>{', '.join(saved_genres)}</b> picks in <b>{', '.join(saved_langs)}</b>.
+    </p>
 </div>
 """, unsafe_allow_html=True)
 
-movies_only_df = sort_by_user_prefs(movies[movies["category"].str.lower() == "movie"], saved_genres, saved_langs)
-spotlight_row = movies_only_df.iloc[0] if not movies_only_df.empty else movies.iloc[0]
-spot_title = spotlight_row["title"]
-spot_genre = spotlight_row["genre"]
-spot_cat = spotlight_row["category"]
-spot_langs = list(get_available_languages(spotlight_row).keys()) or saved_langs
-
-st.markdown(f"""
-<div class="spotlight-card">
-    <span class="spotlight-tag">🔥 #1 SPOTLIGHT FOR {current_user.upper()}</span>
-    <div class="spotlight-title">{spot_title}</div>
-    <div class="spotlight-meta">
-        {spot_cat} &nbsp;•&nbsp; {spot_genre} &nbsp;•&nbsp; {' • '.join(spot_langs)}
-    </div>
-</div>
-""", unsafe_allow_html=True)
-
-sp_c1, sp_c2, sp_c3, sp_c4 = st.columns([1.3, 1.2, 1.1, 2.2])
-with sp_c1:
-    if st.button(f"▶ Watch {spot_title}", use_container_width=True):
-        st.session_state.selected_movie = spot_title
-        st.session_state.selected_lang = saved_langs[0]
-        st.session_state.resume_seconds = get_movie_progress(current_user, spot_title) * 60
-        st.session_state.is_playing = True
-        st.rerun()
-with sp_c2:
-    if spot_title in user_watchlist:
-        if st.button("✓ In Watchlist", use_container_width=True):
-            remove_from_watchlist(current_user, spot_title)
-            st.rerun()
-    else:
-        if st.button("+ Watchlist", use_container_width=True):
-            add_to_watchlist(current_user, spot_title)
-            st.toast(f"Added '{spot_title}'!")
-            st.rerun()
-with sp_c3:
-    if st.button("🎲 Surprise", use_container_width=True):
-        pick_row = movies.sample(1).iloc[0]
+st.write("")
+mood_cols = st.columns([1.3, 1, 1, 1, 1, 1])
+with mood_cols[0]:
+    if st.button("🎲 Surprise Me!", use_container_width=True):
+        pool = recommended_df if not recommended_df.empty else movies
+        pick_row = pool.sample(1).iloc[0]
         pick_title = pick_row["title"]
         avail = list(get_available_languages(pick_row).keys())
         matching = [l for l in saved_langs if l in avail]
@@ -1272,43 +1041,14 @@ with sp_c3:
         st.session_state.resume_seconds = get_movie_progress(current_user, pick_title) * 60
         st.session_state.is_playing = True
         st.rerun()
-with sp_c4:
-    all_titles = sorted(movies["title"].unique().tolist())
-    quick_pick = st.selectbox(
-        "Search Catalog",
-        options=[""] + all_titles,
-        format_func=lambda x: "🔍 Search Movies, Series, Serials, Jabardasth..." if x == "" else x,
-        label_visibility="collapsed"
-    )
-    if quick_pick:
-        st.session_state.selected_movie = quick_pick
-        st.session_state.selected_lang = saved_langs[0]
-        st.session_state.resume_seconds = get_movie_progress(current_user, quick_pick) * 60
-        st.session_state.is_playing = True
-        st.rerun()
 
-# JioHotstar Category Navigation Pills + Mood Filter
-st.write("")
-tabs = ["All", "🎬 Movies", "📺 Web Series", "🎭 TV Serials", "😂 Jabardasth"]
-t_cols = st.columns(len(tabs) + 1)
-for i, t_name in enumerate(tabs):
-    with t_cols[i]:
-        if st.button(t_name, key=f"cat_tab_{t_name}", use_container_width=True):
-            st.session_state.active_tab = t_name
+for idx, mood_name in enumerate(MOOD_FILTERS.keys()):
+    with mood_cols[idx + 1]:
+        if st.button(mood_name, key=f"mood_btn_{mood_name}", use_container_width=True):
+            st.session_state.active_mood = mood_name
             st.rerun()
 
-with t_cols[-1]:
-    mood_choice = st.selectbox(
-        "Mood",
-        options=list(MOOD_FILTERS.keys()),
-        index=list(MOOD_FILTERS.keys()).index(st.session_state.active_mood),
-        label_visibility="collapsed"
-    )
-    if mood_choice != st.session_state.active_mood:
-        st.session_state.active_mood = mood_choice
-        st.rerun()
-
-# ---------------- ACTIVE VIDEO / EPISODE PLAYER ----------------
+# ---------------- ACTIVE MOVIE PLAYER ----------------
 
 active_movie = st.session_state.selected_movie
 
@@ -1326,12 +1066,11 @@ if active_movie:
 
     movie_df_match = movies[movies["title"] == active_movie]
     active_row = movie_df_match.iloc[0] if not movie_df_match.empty else None
-    active_cat = active_row["category"] if active_row is not None else "Movie"
     saved_movie_langs = get_available_languages(active_row) if active_row is not None else {}
 
     default_idx = AVAILABLE_LANGUAGES.index(st.session_state.selected_lang) if st.session_state.selected_lang in AVAILABLE_LANGUAGES else 0
     chosen_lang = st.radio(
-        "🌐 Audio Language:",
+        "🌐 Choose Language:",
         options=AVAILABLE_LANGUAGES,
         index=default_idx,
         horizontal=True,
@@ -1339,9 +1078,8 @@ if active_movie:
     )
     st.session_state.selected_lang = chosen_lang
 
-    raw_url = saved_movie_langs.get(chosen_lang) or (next(iter(saved_movie_langs.values())) if saved_movie_langs else "")
-    yt_full_search = f"https://www.youtube.com/results?search_query={quote_plus(f'{active_movie} {chosen_lang} full')}"
-    is_direct_video = bool(raw_url) and ("youtube.com/results" not in raw_url)
+    video_url = saved_movie_langs.get(chosen_lang) or (next(iter(saved_movie_langs.values())) if saved_movie_langs else "")
+    yt_full_search = f"https://www.youtube.com/results?search_query={quote_plus(f'{active_movie} {chosen_lang} full movie')}"
 
     current_saved_mins = get_movie_progress(current_user, active_movie)
 
@@ -1358,22 +1096,22 @@ if active_movie:
             chat_col = None
 
         with vid_col:
-            if is_direct_video:
+            if video_url:
                 start_sec = st.session_state.resume_seconds if st.session_state.resume_seconds > 0 else (current_saved_mins * 60)
                 if start_sec > 0:
                     st.caption(f"⏩ Resuming **{active_movie}** in **{chosen_lang}** from **{start_sec // 60} mins**")
                 else:
                     st.caption(f"🔊 Playing in **{chosen_lang}**")
-                st.video(raw_url, start_time=start_sec, autoplay=True)
+                st.video(video_url, start_time=start_sec, autoplay=True)
             else:
-                target_link = raw_url if raw_url else yt_full_search
-                st.info(f"📺 Watch **{active_movie}** latest full episodes directly on YouTube:")
-                st.link_button(f"▶️ Watch {active_movie} Full Episodes on YouTube", target_link, use_container_width=True)
+                st.info(f"Direct video URL not provided yet for **{active_movie}** ({chosen_lang}). Watch directly via YouTube below:")
+                st.link_button(f"▶️ Watch {active_movie} ({chosen_lang}) on YouTube", yt_full_search, use_container_width=True)
 
         if chat_col:
             with chat_col:
                 with st.container(border=True):
                     st.markdown(f"### 💬 Party Chat (`{st.session_state.party_room}`)")
+                    # Quick 1-tap reaction buttons
                     r1, r2, r3, r4 = st.columns(4)
                     for r_col, emo in zip([r1, r2, r3, r4], ["🔥", "😂", "😱", "❤️"]):
                         with r_col:
@@ -1389,7 +1127,7 @@ if active_movie:
                         st.caption("Say hi to your friends!")
 
                     with st.form(f"party_chat_{st.session_state.party_room}", clear_on_submit=True):
-                        chat_in = st.text_input("Message", placeholder="Mass scene 🔥", label_visibility="collapsed")
+                        chat_in = st.text_input("Message", placeholder="Mass entry scene 🔥", label_visibility="collapsed")
                         c_b1, c_b2 = st.columns(2)
                         with c_b1:
                             if st.form_submit_button("Send", use_container_width=True) and chat_in.strip():
@@ -1403,7 +1141,7 @@ if active_movie:
             p_col1, p_col2, p_col3 = st.columns([2.5, 1, 1])
             with p_col1:
                 stopped_at_mins = st.slider(
-                    "⏱️ Pause Progress (Save minute to resume later)",
+                    "⏱️ Where did you pause? (Save minute to resume later)",
                     min_value=0,
                     max_value=180,
                     value=current_saved_mins,
@@ -1424,6 +1162,7 @@ if active_movie:
                 if st.button("✅ Mark Finished", use_container_width=True):
                     remove_continue_watching(current_user, active_movie)
                     st.session_state.resume_seconds = 0
+                    st.toast(f"Removed '{active_movie}' from Continue Watching!")
                     st.rerun()
 
     details = get_movie_details(active_movie)
@@ -1434,56 +1173,64 @@ if active_movie:
 
     with col2:
         btn_col1, btn_col2, btn_col3 = st.columns(3)
+
         with btn_col1:
             play_label = f"⏩ Resume ({current_saved_mins}m)" if current_saved_mins > 0 else f"▶ Play ({chosen_lang})"
             if st.button(play_label, key="play_main_btn", use_container_width=True):
                 st.session_state.resume_seconds = current_saved_mins * 60
                 st.session_state.is_playing = True
                 st.rerun()
+
         with btn_col2:
-            if active_movie in user_watchlist:
+            in_watchlist = active_movie in user_watchlist
+            if in_watchlist:
                 if st.button("💔 Remove Watchlist", use_container_width=True):
                     remove_from_watchlist(current_user, active_movie)
                     st.rerun()
             else:
                 if st.button("❤️ + Watchlist", use_container_width=True):
                     add_to_watchlist(current_user, active_movie)
+                    st.toast(f"Added '{active_movie}'!")
                     st.rerun()
+
         with btn_col3:
-            yt_btn_target = raw_url if (raw_url and "youtube.com/results" in raw_url) else yt_full_search
-            st.link_button("📺 Open on YouTube", yt_btn_target, use_container_width=True)
+            st.link_button("📺 Full Movie on YouTube", yt_full_search, use_container_width=True)
 
         avg_rating, rating_count = get_average_rating(active_movie)
-        user_rating_text = f"⭐ {avg_rating}/5 ({rating_count} reviews)" if avg_rating else "No ratings yet"
-        st.write(f"**📂 Category:** {active_cat}  |  **👥 Rating:** {user_rating_text}")
+        user_rating_text = f"⭐ {avg_rating}/5 ({rating_count} reviews)" if avg_rating else "No user ratings yet"
+        st.write(f"**👥 MOVIEZZ FLIX Rating:** {user_rating_text}")
 
         if details:
             st.write(f"**📅 Year:** {details.get('Year', 'N/A')}  |  **⭐ IMDb:** {details.get('imdbRating', 'N/A')}  |  **⏱️ Runtime:** {details.get('Runtime', 'N/A')}")
             st.write(f"**🎭 Genre:** {details.get('Genre', 'N/A')}")
+            st.write(f"**🎬 Director:** {details.get('Director', 'N/A')}")
             st.write(f"**🌟 Cast:** {details.get('Actors', 'N/A')}")
+            st.write("**📝 Plot:**")
             st.write(details.get("Plot", "N/A"))
         elif active_row is not None:
             st.write(f"**🎭 Genre:** {active_row['genre']}")
 
-        with st.expander("📤 Share with Friends"):
-            share_link = raw_url if raw_url else yt_full_search
+        with st.expander("📤 Share This Movie with Friends"):
+            share_link = video_url if video_url else yt_full_search
             st.code(f"🍿 Watch '{active_movie}' ({chosen_lang}) on MOVIEZZ FLIX! 👉 {share_link}", language=None)
 
-    # Rate & Review
+    # Ratings & Reviews
     st.markdown("### ⭐ Rate & Review")
     rev_col1, rev_col2 = st.columns([1, 1.5])
+
     with rev_col1:
         with st.form(f"review_form_{active_movie}"):
             star_rating = st.slider("Your Rating", 1, 5, 5)
-            review_text = st.text_area("Review (optional)", placeholder="Super entertainment...")
+            review_text = st.text_area("Review (optional)", placeholder="Must watch...")
             if st.form_submit_button("Submit Review", use_container_width=True):
                 save_review(current_user, active_movie, star_rating, review_text)
                 st.success("Review saved!")
                 st.rerun()
+
     with rev_col2:
         all_reviews = get_movie_reviews(active_movie)
         if all_reviews:
-            for r_user, r_stars, r_comment in all_reviews[:3]:
+            for r_user, r_stars, r_comment in all_reviews[:4]:
                 with st.container(border=True):
                     st.markdown(f"**@{r_user}** — {'⭐' * r_stars} ({r_stars}/5)")
                     if r_comment:
@@ -1491,62 +1238,214 @@ if active_movie:
         else:
             st.info("No reviews yet.")
 
-# ---------------- MOOD FILTER RAIL (IF SELECTED) ----------------
+    # Similar Movies
+    st.markdown("### 🍿 More Like This")
+    recs = get_similar_movies(active_movie, movies, limit=6)
+    if not recs.empty:
+        rec_cols = st.columns(3)
+        for i, (_, row) in enumerate(recs.iterrows()):
+            rec_title = row["title"]
+            with rec_cols[i % 3]:
+                with st.container(border=True):
+                    st.image(get_smart_poster(rec_title, row), use_container_width=True)
+                    st.markdown(f"#### {rec_title}")
+                    st.caption(f"🎭 {row['genre']}")
+                    if st.button("▶ Open & Play", key=f"rec_btn_{rec_title}", use_container_width=True):
+                        st.session_state.selected_movie = rec_title
+                        st.session_state.resume_seconds = get_movie_progress(current_user, rec_title) * 60
+                        st.session_state.is_playing = True
+                        st.rerun()
+
+# ---------------- MOOD FILTER RESULTS (IF SELECTED) ----------------
 
 if st.session_state.active_mood != "All Moods":
+    st.divider()
+    m_hdr1, m_hdr2 = st.columns([5, 1])
+    with m_hdr1:
+        st.markdown(f"## {st.session_state.active_mood} Picks")
+    with m_hdr2:
+        if st.button("Clear Mood", use_container_width=True):
+            st.session_state.active_mood = "All Moods"
+            st.rerun()
+
     target_genres = MOOD_FILTERS[st.session_state.active_mood]
     pattern = "|".join(target_genres)
     mood_df = movies[movies["genre"].str.contains(pattern, case=False, na=False)]
-    render_hotstar_rail(f"{st.session_state.active_mood} Picks", mood_df, saved_langs[0])
 
-# ---------------- JIOHOTSTAR HORIZONTAL POSTER RAILS ----------------
+    m_cols = st.columns(4)
+    for idx, (_, row) in enumerate(mood_df.iterrows()):
+        m_title = row["title"]
+        with m_cols[idx % 4]:
+            with st.container(border=True):
+                st.image(get_smart_poster(m_title, row), use_container_width=True)
+                st.markdown(f"**{m_title}**")
+                st.caption(f"🎭 {row['genre']}")
+                if st.button("▶ Watch Now", key=f"mood_card_{m_title}_{idx}", use_container_width=True):
+                    st.session_state.selected_movie = m_title
+                    st.session_state.selected_lang = saved_langs[0]
+                    st.session_state.resume_seconds = get_movie_progress(current_user, m_title) * 60
+                    st.session_state.is_playing = True
+                    st.rerun()
 
-active_tab = st.session_state.active_tab
+# ---------------- SECTION 0: CONTINUE WATCHING ----------------
 
-# 1. Continue Watching Rail
-if cw_list and active_tab == "All":
-    cw_titles = [item[0] for item in cw_list]
-    cw_prog_map = {item[0]: item[2] for item in cw_list}
-    cw_df = movies[movies["title"].isin(cw_titles)].copy()
-    cw_df["order"] = cw_df["title"].apply(lambda t: cw_titles.index(t))
-    cw_df = cw_df.sort_values("order")
-    render_hotstar_rail(f"⏯️ Continue Watching for {current_user}", cw_df, saved_langs[0], progress_map=cw_prog_map)
+if cw_list:
+    st.divider()
+    st.markdown(f"## ⏯️ Continue Watching for {current_user}")
 
-# 2. Top Rated Community Rail
-top_rated_rows = get_top_rated_movies(limit=8)
-if top_rated_rows and active_tab == "All":
-    tr_titles = [r[0] for r in top_rated_rows]
-    tr_df = movies[movies["title"].isin(tr_titles)].copy()
-    tr_df["order"] = tr_df["title"].apply(lambda t: tr_titles.index(t))
-    tr_df = tr_df.sort_values("order")
-    render_hotstar_rail("🏆 Top Rated on MOVIEZZ FLIX", tr_df, saved_langs[0], show_rank=True)
+    cw_cols = st.columns(4)
+    for idx, (cw_title, cw_lang, cw_mins) in enumerate(cw_list[:4]):
+        match_r = movies[movies["title"] == cw_title]
+        cw_row = match_r.iloc[0] if not match_r.empty else None
+        with cw_cols[idx % 4]:
+            with st.container(border=True):
+                st.image(get_smart_poster(cw_title, cw_row), use_container_width=True)
+                st.markdown(f"**{cw_title}**")
+                if cw_mins > 0:
+                    st.caption(f"🌐 {cw_lang} • Paused at {cw_mins} mins")
+                    st.progress(min(cw_mins / 150.0, 1.0))
+                else:
+                    st.caption(f"🌐 {cw_lang} • Started watching")
+                    st.progress(0.1)
 
-# 3. Recommended Movies Rail
-if active_tab in ("All", "🎬 Movies"):
-    render_hotstar_rail("🎬 Recommended Movies", movies_only_df, saved_langs[0], show_rank=True)
+                b1, b2 = st.columns([3, 1])
+                with b1:
+                    btn_txt = f"⏩ Resume ({cw_mins}m)" if cw_mins > 0 else f"▶ Resume ({cw_lang})"
+                    if st.button(btn_txt, key=f"cw_resume_{cw_title}", use_container_width=True):
+                        st.session_state.selected_movie = cw_title
+                        st.session_state.selected_lang = cw_lang
+                        st.session_state.resume_seconds = cw_mins * 60
+                        st.session_state.is_playing = True
+                        st.rerun()
+                with b2:
+                    if st.button("✖", key=f"cw_rem_{cw_title}", help="Remove from Continue Watching"):
+                        remove_continue_watching(current_user, cw_title)
+                        st.rerun()
 
-# 4. Popular Web Series Rail
-if active_tab in ("All", "📺 Web Series"):
-    series_only_df = sort_by_user_prefs(movies[movies["category"].str.lower() == "web series"], saved_genres, saved_langs)
-    render_hotstar_rail("📺 Popular Web Series", series_only_df, saved_langs[0])
+# ---------------- SECTION 1: PERSONALIZED RECOMMENDATIONS ----------------
 
-# 5. Daily TV Serials Rail
-if active_tab in ("All", "🎭 TV Serials"):
-    serials_only_df = movies[movies["category"].str.lower() == "serial"]
-    render_hotstar_rail("🎭 Daily TV Serials", serials_only_df, saved_langs[0])
+st.divider()
+st.markdown(f"## 🎯 Recommended For You ({', '.join(saved_genres)} • {', '.join(saved_langs)})")
 
-# 6. Jabardasth & Comedy Shows Rail
-if active_tab in ("All", "😂 Jabardasth"):
-    jabardasth_only_df = movies[movies["category"].str.lower() == "jabardasth"]
-    render_hotstar_rail("😂 Jabardasth & TV Comedy Shows", jabardasth_only_df, "Telugu")
+def render_movie_grid(df_to_render: pd.DataFrame, section_prefix: str, default_play_lang: str, show_rank: bool = False):
+    if df_to_render.empty:
+        st.info("No movies found in this section.")
+        return
+
+    grid_cols = st.columns(4)
+    for idx, (_, row) in enumerate(df_to_render.iterrows()):
+        m_title = row["title"]
+        m_langs = list(get_available_languages(row).keys())
+        avg_r, _ = get_average_rating(m_title)
+
+        matching_langs = [l for l in saved_langs if l in m_langs]
+        play_lang = matching_langs[0] if matching_langs else default_play_lang
+
+        with grid_cols[idx % 4]:
+            with st.container(border=True):
+                if show_rank and idx < 10:
+                    st.markdown(f'<span class="rank-badge">🔥 TOP #{idx + 1}</span>', unsafe_allow_html=True)
+                st.image(get_smart_poster(m_title, row), use_container_width=True)
+                st.markdown(f"**{m_title}**")
+                st.caption(f"🎭 {row['genre']}")
+                if m_langs:
+                    st.caption(f"🌐 {' • '.join(m_langs)}")
+                if avg_r:
+                    st.caption(f"⭐ {avg_r}/5")
+                if st.button(f"▶ Watch ({play_lang})", key=f"{section_prefix}_{m_title}_{idx}", use_container_width=True):
+                    st.session_state.selected_movie = m_title
+                    st.session_state.selected_lang = play_lang
+                    st.session_state.resume_seconds = get_movie_progress(current_user, m_title) * 60
+                    st.session_state.is_playing = True
+                    st.rerun()
+
+if not recommended_df.empty:
+    render_movie_grid(recommended_df, "rec_feed", saved_langs[0], show_rank=True)
+else:
+    st.info("No exact matches yet. Edit preferences in sidebar or explore below!")
+
+# ---------------- SECTION 2: TOP RATED BY COMMUNITY ----------------
+
+top_rated_rows = get_top_rated_movies(limit=4)
+if top_rated_rows:
+    st.divider()
+    st.markdown("## 🏆 Top Rated on MOVIEZZ FLIX")
+    tr_cols = st.columns(4)
+    for idx, (tr_title, tr_avg, tr_cnt) in enumerate(top_rated_rows):
+        match_r = movies[movies["title"] == tr_title]
+        tr_row = match_r.iloc[0] if not match_r.empty else None
+        with tr_cols[idx % 4]:
+            with st.container(border=True):
+                st.markdown(f'<span class="rank-badge">🏆 #{idx + 1} RATED</span>', unsafe_allow_html=True)
+                st.image(get_smart_poster(tr_title, tr_row), use_container_width=True)
+                st.markdown(f"**{tr_title}**")
+                st.caption(f"⭐ {tr_avg}/5 ({tr_cnt} user ratings)")
+                if st.button("▶ Watch Top Pick", key=f"tr_btn_{tr_title}", use_container_width=True):
+                    st.session_state.selected_movie = tr_title
+                    st.session_state.selected_lang = saved_langs[0]
+                    st.session_state.resume_seconds = get_movie_progress(current_user, tr_title) * 60
+                    st.session_state.is_playing = True
+                    st.rerun()
+
+# ---------------- SECTION 3: SMART VIBE SEARCH & EXPLORE MORE ----------------
+
+st.divider()
+st.markdown("## 🎬 Smart Search & Explore More Movies")
+
+search_col, vibe_col, genre_col = st.columns([1.5, 1.5, 1])
+
+with search_col:
+    all_titles = sorted(movies["title"].unique().tolist())
+    quick_pick = st.selectbox(
+        "Quick Title Open",
+        options=[""] + all_titles,
+        format_func=lambda x: "🎯 Jump directly to a movie..." if x == "" else x,
+        label_visibility="collapsed"
+    )
+    if quick_pick:
+        if st.button(f"▶ Open '{quick_pick}'", use_container_width=True):
+            st.session_state.selected_movie = quick_pick
+            st.session_state.selected_lang = saved_langs[0]
+            st.session_state.resume_seconds = get_movie_progress(current_user, quick_pick) * 60
+            st.session_state.is_playing = True
+            st.rerun()
+
+with vibe_col:
+    vibe_query = st.text_input(
+        "Smart Vibe Search",
+        placeholder="🔍 Type mood or genre (e.g. horror thriller, sci-fi)...",
+        label_visibility="collapsed"
+    )
+
+with genre_col:
+    extra_genre = st.selectbox(
+        "Filter Genre",
+        options=["All Other Movies"] + AVAILABLE_GENRES,
+        label_visibility="collapsed"
+    )
+
+display_others = remaining_df if not remaining_df.empty else movies
+if extra_genre != "All Other Movies":
+    display_others = movies[movies["genre"].str.contains(extra_genre, case=False, na=False)]
+
+if vibe_query.strip():
+    words = [w.strip() for w in vibe_query.lower().split() if w.strip()]
+    mask = movies.apply(
+        lambda r: any(w in r["title"].lower() or w in r["genre"].lower() for w in words),
+        axis=1
+    )
+    display_others = movies[mask]
+
+render_movie_grid(display_others, "other_feed", saved_langs[0], show_rank=False)
 
 # ---------------- FOOTER ----------------
 
 st.divider()
 st.markdown("""
-<div style="text-align:center; padding:18px; color:#64748b;">
-    <h3 style="color:#3b82f6 !important; margin-bottom:4px;">MOVIEZZ FLIX</h3>
-    Movies • Web Series • Serials • Jabardasth 🍿<br>
+<div style="text-align:center; padding:20px; color:#888;">
+    <h3 style="color:#e50914 !important;">MOVIEZZ FLIX</h3>
+    Your Entertainment. Your World. 🍿
+    <br><br>
     © 2026 MOVIEZZ FLIX
 </div>
 """, unsafe_allow_html=True)
